@@ -606,11 +606,13 @@
       )
     );
 
-    // Aux cell: consumed by keeping unlocked auxiliary doors powered open
+    // Aux cell: consumed by open doors; slowly regenerates while aligned near a vent
     const auxDrain = openDoors * 1.8;
+    const auxRegen =
+      state.thermopile.status === 'ALIGNED' && state.thermopile.heatLevel > 0.5 ? 2.2 : 0;
     state.batteries.aux.level = Math.max(
       0,
-      Math.min(state.batteries.aux.max, state.batteries.aux.level - auxDrain * dt)
+      Math.min(state.batteries.aux.max, state.batteries.aux.level - auxDrain * dt + auxRegen * dt)
     );
   }
 
