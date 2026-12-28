@@ -119,6 +119,30 @@
     particles: [],
     floatingTexts: [],
     collectFlash: 0,
+    doors: [
+      {
+        id: 'west',
+        label: 'WEST AUX',
+        x: 68,
+        y: 356,
+        w: 44,
+        h: 64,
+        requiredEnergy: 50,
+        isOpen: false,
+        openProgress: 0,
+      },
+      {
+        id: 'east',
+        label: 'EAST AUX',
+        x: GAME_WIDTH - 112,
+        y: 356,
+        w: 44,
+        h: 64,
+        requiredEnergy: 100,
+        isOpen: false,
+        openProgress: 0,
+      },
+    ],
   };
 
   function updatePlayer(dt) {
@@ -349,11 +373,32 @@
     }
   }
 
+  function updateDoors(dt) {
+    for (const door of state.doors) {
+      if (!door.isOpen && state.heatCollected >= door.requiredEnergy) {
+        door.isOpen = true;
+        emitHeatBurst(door.x + door.w / 2, door.y + door.h / 2, door.requiredEnergy, true);
+        state.floatingTexts.push({
+          x: door.x + door.w / 2,
+          y: door.y - 12,
+          text: `${door.label} OPEN`,
+          color: '#6ee7b7',
+          life: 1.4,
+          maxLife: 1.4,
+        });
+      }
+
+      const target = door.isOpen ? 1 : 0;
+      door.openProgress += (target - door.openProgress) * Math.min(1, dt * 4.5);
+    }
+  }
+
   function update(dt) {
     state.elapsed += dt;
     updatePlayer(dt);
     updateThermopile();
     updateEmbers(dt);
+    updateDoors(dt);
     updateFeedback(dt);
 
     // Update gently drifting snowfall
@@ -1072,12 +1117,99 @@
     ctx.restore();
   }
 
+  function drawDoors() {
+    for (const door of state.doors) {
+      const ratio = Math.min(1, state.heatCollected / door.requiredEnergy);
+      const statusColor = door.isOpen ? '#34d399' : ratio >= 0.5 ? '#fbbf24' : '#fb7185';
+      const cx = door.x + door.w / 2;
+
+      ctx.save();
+
+      // Open portal interior glow behind the sliding panels
+      if (door.openProgress > 0.02) {
+        const portalGrad = ctx.createRadialGradient(
+          cx,
+          door.y + door.h / 2,
+          4,
+          cx,
+          door.y + door.h / 2,
+          door.h * 0.72
+        );
+        portalGrad.addColorStop(0, `rgba(110, 231, 183, ${0.72 * door.openProgress})`);
+        portalGrad.addColorStop(0.55, `rgba(56, 189, 248, ${0.38 * door.openProgress})`);
+        portalGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+        ctx.fillStyle = portalGrad;
+        ctx.fillRect(door.x - 10, door.y - 8, door.w + 20, door.h + 16);
+      }
+
+      // Outer reinforced bulkhead frame
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = statusColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(door.x - 4, door.y - 4, door.w + 8, door.h + 8, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner dark doorway cavity
+      ctx.fillStyle = door.isOpen ? '#064e3b' : '#1e293b';
+      ctx.fillRect(door.x, door.y, door.w, door.h);
+
+      // Sliding upper & lower cryo-door panels
+      const halfH = door.h / 2;
+      const slideOffset = halfH * 0.88 * door.openProgress;
+
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1;
+      // Top panel
+      ctx.fillRect(door.x, door.y, door.w, Math.max(0, halfH - slideOffset));
+      ctx.strokeRect(door.x, door.y, door.w, Math.max(0, halfH - slideOffset));
+      // Bottom panel
+      const bottomY = door.y + halfH + slideOffset;
+      ctx.fillRect(door.x, bottomY, door.w, Math.max(0, halfH - slideOffset));
+      ctx.strokeRect(door.x, bottomY, door.w, Math.max(0, halfH - slideOffset));
+
+      // Status beacon above door
+      ctx.fillStyle = statusColor;
+      ctx.beginPath();
+      ctx.arc(cx, door.y - 11, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Label and energy requirement readout
+      ctx.font = '700 10px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(door.label, cx, door.y - 20);
+
+      // Power requirement bar beneath door
+      const barW = door.w + 8;
+      const barX = door.x - 4;
+      const barY = door.y + door.h + 8;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(barX, barY, barW, 6);
+      ctx.fillStyle = statusColor;
+      ctx.fillRect(barX, barY, barW * ratio, 6);
+
+      ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = statusColor;
+      ctx.fillText(
+        door.isOpen ? 'OPEN' : `${Math.min(state.heatCollected, door.requiredEnergy)}/${door.requiredEnergy}`,
+        cx,
+        barY + 17
+      );
+
+      ctx.restore();
+    }
+  }
+
   function render() {
     drawSky();
     drawMountains();
     drawGlaciers();
     drawFrozenWater();
     drawThermalVents();
+    drawDoors();
     drawEmbers();
     drawSnowyForeground();
     drawAlignmentVector();
