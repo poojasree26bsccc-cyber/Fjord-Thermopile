@@ -276,9 +276,77 @@
       }
     }
 
-    // Apply velocity and clamp within fjord play bounds
-    p.x = Math.max(PLAY_BOUNDS.minX, Math.min(PLAY_BOUNDS.maxX, p.x + p.vx * dt));
-    p.y = Math.max(PLAY_BOUNDS.minY, Math.min(PLAY_BOUNDS.maxY, p.y + p.vy * dt));
+    // Apply velocity
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    resolveCollisions();
+  }
+
+  function resolveCollisions() {
+    const p = state.player;
+    const r = p.radius;
+
+    // Outer playable fjord boundary clamping (accounting for player radius)
+    if (p.x - r < PLAY_BOUNDS.minX) {
+      p.x = PLAY_BOUNDS.minX + r;
+      if (p.vx < 0) p.vx = 0;
+    } else if (p.x + r > PLAY_BOUNDS.maxX) {
+      p.x = PLAY_BOUNDS.maxX - r;
+      if (p.vx > 0) p.vx = 0;
+    }
+
+    if (p.y - r < PLAY_BOUNDS.minY) {
+      p.y = PLAY_BOUNDS.minY + r;
+      if (p.vy < 0) p.vy = 0;
+    } else if (p.y + r > PLAY_BOUNDS.maxY) {
+      p.y = PLAY_BOUNDS.maxY - r;
+      if (p.vy > 0) p.vy = 0;
+    }
+
+    // Solid collision against closed auxiliary doors (circle vs AABB)
+    for (const door of state.doors) {
+      if (door.isOpen) continue;
+
+      const closestX = Math.max(door.x, Math.min(p.x, door.x + door.w));
+      const closestY = Math.max(door.y, Math.min(p.y, door.y + door.h));
+      const dx = p.x - closestX;
+      const dy = p.y - closestY;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < r * r) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.0001) {
+          const overlap = r - dist;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          p.x += nx * overlap;
+          p.y += ny * overlap;
+
+          // Remove velocity component pushing into the closed door
+          const vn = p.vx * nx + p.vy * ny;
+          if (vn < 0) {
+            p.vx -= vn * nx;
+            p.vy -= vn * ny;
+          }
+        } else {
+          // Fallback if center is exactly inside the door box
+          p.x = door.id === 'west' ? door.x + door.w + r : door.x - r;
+          p.vx = 0;
+        }
+      }
+    }
+
+    // Keep player inside the snow-bank channel (angled lower left & right shorelines)
+    const bankSlopeLeft = 22 + Math.max(0, (p.y - 385) * 0.85);
+    const bankSlopeRight = GAME_WIDTH - 22 - Math.max(0, (p.y - 385) * 0.85);
+    if (p.x - r < bankSlopeLeft) {
+      p.x = bankSlopeLeft + r;
+      if (p.vx < 0) p.vx = 0;
+    } else if (p.x + r > bankSlopeRight) {
+      p.x = bankSlopeRight - r;
+      if (p.vx > 0) p.vx = 0;
+    }
   }
 
   function updateThermopile() {
