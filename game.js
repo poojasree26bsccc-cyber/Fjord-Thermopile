@@ -100,6 +100,18 @@
       { x: 530, y: 418, w: 118, h: 24, bobPhase: 2.1 },
       { x: 430, y: 356, w: 68, h: 14, bobPhase: 4.0 },
     ],
+    thermalVents: [
+      { x: 255, y: 452, strength: 1.0, radius: 170, phase: 0.3 },
+      { x: 480, y: 342, strength: 0.85, radius: 145, phase: 1.9 },
+      { x: 710, y: 446, strength: 0.95, radius: 165, phase: 3.4 },
+    ],
+    thermopile: {
+      gradX: 0,
+      gradY: -1,
+      heatLevel: 0,
+      alignment: 0,
+      status: 'MISALIGNED',
+    },
   };
 
   function updatePlayer(dt) {
@@ -140,9 +152,57 @@
     p.y = Math.max(PLAY_BOUNDS.minY, Math.min(PLAY_BOUNDS.maxY, p.y + p.vy * dt));
   }
 
+  function updateThermopile() {
+    const p = state.player;
+    const tp = state.thermopile;
+
+    // Accumulate heat level and heat-gradient vector from all geothermal vents
+    let totalHeat = 0;
+    let gx = 0;
+    let gy = 0;
+
+    for (const vent of state.thermalVents) {
+      const dx = vent.x - p.x;
+      const dy = vent.y - p.y;
+      const dist = Math.hypot(dx, dy);
+      const safeDist = Math.max(dist, 12);
+
+      // Smooth radial thermal contribution
+      const normDist = dist / vent.radius;
+      const heat = vent.strength * Math.exp(-normDist * normDist * 1.4);
+      totalHeat += heat;
+
+      // Gradient points toward increasing temperature
+      const weight = heat / safeDist;
+      gx += dx * weight;
+      gy += dy * weight;
+    }
+
+    const gradMag = Math.hypot(gx, gy);
+    if (gradMag > 0.0001) {
+      tp.gradX = gx / gradMag;
+      tp.gradY = gy / gradMag;
+    }
+
+    tp.heatLevel = Math.min(1, totalHeat);
+
+    // Alignment between player's facing direction and heat-gradient vector
+    const dot = p.facingX * tp.gradX + p.facingY * tp.gradY;
+    tp.alignment = Math.round(((dot + 1) / 2) * 100);
+
+    if (tp.alignment >= 85) {
+      tp.status = 'ALIGNED';
+    } else if (tp.alignment >= 50) {
+      tp.status = 'TUNING';
+    } else {
+      tp.status = 'MISALIGNED';
+    }
+  }
+
   function update(dt) {
     state.elapsed += dt;
     updatePlayer(dt);
+    updateThermopile();
 
     // Update gently drifting snowfall
     for (const flake of state.snowflakes) {
@@ -649,14 +709,152 @@
     ctx.restore();
   }
 
+  function drawThermalVents() {
+    for (const vent of state.thermalVents) {
+      const pulse = 1 + Math.sin(state.elapsed * 2.6 + vent.phase) * 0.09;
+
+      // Broad warm heat-gradient glow under the water
+      const heatGrad = ctx.createRadialGradient(
+        vent.x,
+        vent.y,
+        6,
+        vent.x,
+        vent.y,
+        vent.radius * 0.65 * pulse
+      );
+      heatGrad.addColorStop(0, 'rgba(251, 146, 60, 0.34)');
+      heatGrad.addColorStop(0.45, 'rgba(245, 158, 11, 0.14)');
+      heatGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = heatGrad;
+      ctx.beginPath();
+      ctx.arc(vent.x, vent.y, vent.radius * 0.65 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle concentric thermal ring
+      ctx.strokeStyle = 'rgba(253, 186, 116, 0.25)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(vent.x, vent.y, 18 * pulse, 8 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Geothermal vent core
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.ellipse(vent.x, vent.y, 7, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawAlignmentVector() {
+    const p = state.player;
+    const tp = state.thermopile;
+    const arrowLen = p.radius + 14;
+    const angle = Math.atan2(tp.gradY, tp.gradX);
+
+    const statusColor =
+      tp.status === 'ALIGNED'
+        ? '#34d399'
+        : tp.status === 'TUNING'
+          ? '#fbbf24'
+          : '#fb7185';
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(angle);
+
+    // Subtle dashed ring indicating sensor lock state
+    ctx.strokeStyle = statusColor;
+    ctx.globalAlpha = tp.status === 'ALIGNED' ? 0.72 : 0.45;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius + 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Arrow pointing along detected heat gradient
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = statusColor;
+    ctx.beginPath();
+    ctx.moveTo(arrowLen + 7, 0);
+    ctx.lineTo(arrowLen - 2, -5);
+    ctx.lineTo(arrowLen - 2, 5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawHUD() {
+    const tp = state.thermopile;
+    const statusColor =
+      tp.status === 'ALIGNED'
+        ? '#34d399'
+        : tp.status === 'TUNING'
+          ? '#fbbf24'
+          : '#fb7185';
+
+    const x = 16;
+    const y = 16;
+    const w = 228;
+    const h = 88;
+
+    ctx.save();
+    // Translucent dark-slate HUD panel
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Header + status badge
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.textAlign = 'left';
+    ctx.fillText('THERMOPILE', x + 12, y + 22);
+
+    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = statusColor;
+    ctx.textAlign = 'right';
+    ctx.fillText(tp.status, x + w - 12, y + 22);
+
+    // Alignment bar
+    ctx.font = '500 11px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.textAlign = 'left';
+    ctx.fillText(`Alignment: ${tp.alignment}%`, x + 12, y + 42);
+
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.9)';
+    ctx.fillRect(x + 12, y + 48, w - 24, 7);
+    ctx.fillStyle = statusColor;
+    ctx.fillRect(x + 12, y + 48, ((w - 24) * tp.alignment) / 100, 7);
+
+    // Heat gradient strength bar
+    const heatPct = Math.round(tp.heatLevel * 100);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(`Heat Gradient: ${heatPct}%`, x + 12, y + 70);
+
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.9)';
+    ctx.fillRect(x + 12, y + 76, w - 24, 6);
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(x + 12, y + 76, (w - 24) * tp.heatLevel, 6);
+
+    ctx.restore();
+  }
+
   function render() {
     drawSky();
     drawMountains();
     drawGlaciers();
     drawFrozenWater();
+    drawThermalVents();
     drawSnowyForeground();
+    drawAlignmentVector();
     drawPlayer();
     drawSnowfall();
+    drawHUD();
   }
 
   function gameLoop(timestamp) {
