@@ -143,6 +143,10 @@
         openProgress: 0,
       },
     ],
+    batteries: {
+      thermal: { label: 'THERMAL CELL', level: 82, max: 100, color: '#fb923c' },
+      aux: { label: 'AUX CELL', level: 55, max: 100, color: '#38bdf8' },
+    },
   };
 
   function updatePlayer(dt) {
@@ -334,6 +338,17 @@
 
         state.heatCollected += gained;
         state.embersHarvested += 1;
+
+        // Recharge both independent batteries on heat harvest
+        state.batteries.thermal.level = Math.min(
+          state.batteries.thermal.max,
+          state.batteries.thermal.level + gained * 0.65
+        );
+        state.batteries.aux.level = Math.min(
+          state.batteries.aux.max,
+          state.batteries.aux.level + gained * (alignedBonus ? 0.9 : 0.5)
+        );
+
         emitHeatBurst(ember.x, ember.y, gained, alignedBonus);
         state.embers.splice(i, 1);
       }
@@ -393,12 +408,37 @@
     }
   }
 
+  function updateBatteries(dt) {
+    const p = state.player;
+    const isMoving = Math.hypot(p.vx, p.vy) > 12;
+    const openDoors = state.doors.filter((d) => d.isOpen).length;
+
+    // Thermal cell: passive fjord chill drain + movement consumption
+    const thermalDrain = isMoving ? 4.5 : 1.0;
+    const ventRecharge = state.thermopile.heatLevel > 0.55 ? state.thermopile.heatLevel * 3.8 : 0;
+    state.batteries.thermal.level = Math.max(
+      0,
+      Math.min(
+        state.batteries.thermal.max,
+        state.batteries.thermal.level - thermalDrain * dt + ventRecharge * dt
+      )
+    );
+
+    // Aux cell: consumed by keeping unlocked auxiliary doors powered open
+    const auxDrain = openDoors * 1.8;
+    state.batteries.aux.level = Math.max(
+      0,
+      Math.min(state.batteries.aux.max, state.batteries.aux.level - auxDrain * dt)
+    );
+  }
+
   function update(dt) {
     state.elapsed += dt;
     updatePlayer(dt);
     updateThermopile();
     updateEmbers(dt);
     updateDoors(dt);
+    updateBatteries(dt);
     updateFeedback(dt);
 
     // Update gently drifting snowfall
@@ -1203,6 +1243,71 @@
     }
   }
 
+  function drawBatteryHUD() {
+    const w = 228;
+    const h = 112;
+    const x = GAME_WIDTH - w - 16;
+    const y = 16;
+    const list = [state.batteries.thermal, state.batteries.aux];
+
+    ctx.save();
+    // Translucent dark-slate panel matching the left HUD
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.textAlign = 'left';
+    ctx.fillText('DUAL BATTERY', x + 12, y + 22);
+
+    list.forEach((bat, index) => {
+      const rowY = y + 40 + index * 34;
+      const pct = Math.round((bat.level / bat.max) * 100);
+      const isLow = pct < 25;
+      const barColor =
+        isLow && Math.sin(state.elapsed * 8) > 0 ? '#fb7185' : bat.color;
+
+      // Label and percentage
+      ctx.font = '500 11px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = isLow ? '#fda4af' : '#94a3b8';
+      ctx.textAlign = 'left';
+      ctx.fillText(bat.label, x + 12, rowY);
+
+      ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = barColor;
+      ctx.textAlign = 'right';
+      ctx.fillText(`${pct}%`, x + w - 12, rowY);
+
+      // Battery shell + fill bar
+      const barX = x + 12;
+      const barY = rowY + 6;
+      const barW = w - 28;
+      const barH = 12;
+
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.strokeRect(barX, barY, barW, barH);
+
+      // Battery terminal cap
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.fillRect(barX + barW, barY + 3, 4, barH - 6);
+
+      // Charge fill
+      const fillW = Math.max(0, (barW - 2) * (bat.level / bat.max));
+      ctx.fillStyle = barColor;
+      ctx.fillRect(barX + 1, barY + 1, fillW, barH - 2);
+    });
+
+    ctx.restore();
+  }
+
   function render() {
     drawSky();
     drawMountains();
@@ -1217,6 +1322,7 @@
     drawFeedback();
     drawSnowfall();
     drawHUD();
+    drawBatteryHUD();
   }
 
   function gameLoop(timestamp) {
