@@ -66,7 +66,12 @@
         break;
       case 'KeyR':
         if (isDown && state.level.completed) {
-          resetLevel();
+          startLevel(state.level.number);
+        }
+        break;
+      case 'Enter':
+        if (isDown && state.level.completed && state.level.number === 1) {
+          startLevel(2);
         }
         break;
       default:
@@ -605,7 +610,7 @@
     );
   }
 
-  function resetLevel() {
+  function startLevel(levelNumber) {
     state.player.x = GAME_WIDTH / 2;
     state.player.y = 430;
     state.player.vx = 0;
@@ -623,15 +628,24 @@
     state.particles = [];
     state.floatingTexts = [];
 
+    const isLevel2 = levelNumber === 2;
+    state.doors[0].requiredEnergy = isLevel2 ? 80 : 50;
+    state.doors[1].requiredEnergy = isLevel2 ? 150 : 100;
     for (const door of state.doors) {
       door.isOpen = false;
       door.openProgress = 0;
     }
 
-    state.batteries.thermal.level = 82;
-    state.batteries.aux.level = 55;
+    state.batteries.thermal.level = isLevel2 ? 75 : 82;
+    state.batteries.aux.level = isLevel2 ? 45 : 55;
+    state.level.number = levelNumber;
+    state.level.name = isLevel2 ? 'LEVEL 2: GLACIAL DRIFT' : 'LEVEL 1: FIRST THAW';
     state.level.alignedOnce = false;
     state.level.completed = false;
+  }
+
+  function resetLevel() {
+    startLevel(state.level.number);
   }
 
   function updateLevel() {
@@ -1676,6 +1690,64 @@
     ctx.restore();
   }
 
+  function drawVictoryScreen() {
+    if (!state.level.completed) return;
+
+    const cx = GAME_WIDTH / 2;
+    const cy = GAME_HEIGHT / 2;
+    const w = 360;
+    const h = 196;
+
+    ctx.save();
+    // Dim backdrop
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    // Victory card
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = '800 22px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#6ee7b7';
+    ctx.fillText(`LEVEL ${state.level.number} COMPLETE!`, cx, cy - 52);
+
+    ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText('Both Auxiliary Doors Powered & Open', cx, cy - 26);
+
+    // Stats summary
+    ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#fef08a';
+    ctx.fillText(
+      `Heat: ${state.heatCollected}   •   Embers: ${state.embersHarvested}   •   Doors: 2/2`,
+      cx,
+      cy + 8
+    );
+
+    // Action prompts
+    if (state.level.number === 1) {
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      ctx.roundRect(cx - 110, cy + 28, 220, 34, 8);
+      ctx.fill();
+      ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('Press ENTER for Level 2', cx, cy + 50);
+    }
+
+    ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('Press R to Replay Level', cx, cy + 82);
+
+    ctx.restore();
+  }
+
   function render() {
     drawSky();
     drawMountains();
@@ -1694,6 +1766,7 @@
     drawBatteryHUD();
     drawLevelBanner();
     drawControlHints();
+    drawVictoryScreen();
   }
 
   function gameLoop(timestamp) {
