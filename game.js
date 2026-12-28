@@ -428,13 +428,14 @@
       Math.min(PLAY_BOUNDS.maxY - 14, vent.y + Math.sin(angle) * dist * 0.72)
     );
 
+    const isL2 = state.level.number === 2;
     state.embers.push({
       x,
       y,
-      vx: (-12 + Math.random() * 24),
-      vy: (-8 + Math.random() * 16),
+      vx: (-12 + Math.random() * 24) * (isL2 ? 1.3 : 1),
+      vy: (-8 + Math.random() * 16) * (isL2 ? 1.3 : 1),
       radius: 10,
-      maxLife: 9 + Math.random() * 5,
+      maxLife: isL2 ? 6.5 + Math.random() * 3.5 : 9 + Math.random() * 5,
       life: 1,
       baseHeat: 25,
       phase: Math.random() * Math.PI * 2,
@@ -594,7 +595,8 @@
     const openDoors = state.doors.filter((d) => d.isOpen).length;
 
     // Thermal cell: passive fjord chill drain + movement consumption
-    const thermalDrain = isMoving ? 4.5 : 1.0;
+    const isL2 = state.level.number === 2;
+    const thermalDrain = isMoving ? (isL2 ? 5.2 : 4.5) : (isL2 ? 1.6 : 1.0);
     const ventRecharge = state.thermopile.heatLevel > 0.55 ? state.thermopile.heatLevel * 3.8 : 0;
     state.batteries.thermal.level = Math.max(
       0,
@@ -1702,7 +1704,9 @@
     ctx.textAlign = 'center';
     ctx.font = '700 11px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = '#e2e8f0';
-    ctx.fillText(`${state.level.name}  •  NO ICEBERG HAZARDS`, cx, y + 19);
+    const bannerTag =
+      state.level.number === 2 ? 'HIGH-PRESSURE FINALE' : 'NO ICEBERG HAZARDS';
+    ctx.fillText(`${state.level.name}  •  ${bannerTag}`, cx, y + 19);
 
     ctx.font = '600 12px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = accent;
