@@ -2043,6 +2043,31 @@
     drawPlayer();
     drawFeedback();
     drawSnowfall();
+
+    // Subtle warm edge pulse on heat collection
+    if (state.collectFlash > 0) {
+      const flashAlpha = (state.collectFlash / 0.28) * 0.14;
+      ctx.fillStyle = `rgba(251, 146, 60, ${flashAlpha})`;
+      ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    }
+
+    // Subtle icy low-battery vignette warning
+    if (state.mode === 'playing' && state.batteries.thermal.level < 25) {
+      const dangerPulse = 0.18 + Math.sin(state.elapsed * 7) * 0.08;
+      const vig = ctx.createRadialGradient(
+        GAME_WIDTH / 2,
+        GAME_HEIGHT / 2,
+        GAME_WIDTH * 0.28,
+        GAME_WIDTH / 2,
+        GAME_HEIGHT / 2,
+        GAME_WIDTH * 0.62
+      );
+      vig.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      vig.addColorStop(1, `rgba(225, 29, 72, ${dangerPulse})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    }
+
     if (state.mode !== 'menu') {
       drawHUD();
       drawBatteryHUD();
