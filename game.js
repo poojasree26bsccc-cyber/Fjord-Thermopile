@@ -1593,6 +1593,89 @@
     ctx.restore();
   }
 
+  function drawObjectiveIndicators() {
+    if (state.level.completed) return;
+
+    const p = state.player;
+    const targets = [];
+
+    if (!state.level.alignedOnce) {
+      // Guide to nearest geothermal vent
+      let nearest = state.thermalVents[0];
+      let bestDist = Infinity;
+      for (const vent of state.thermalVents) {
+        const d = Math.hypot(vent.x - p.x, vent.y - p.y);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = vent;
+        }
+      }
+      if (nearest) targets.push({ x: nearest.x, y: nearest.y - 26, color: '#fbbf24' });
+    } else if (state.embersHarvested < 2 && state.embers.length > 0) {
+      // Guide to hottest active ember
+      let hottest = state.embers[0];
+      for (const ember of state.embers) {
+        if (ember.life > hottest.life) hottest = ember;
+      }
+      targets.push({ x: hottest.x, y: hottest.y - 22, color: '#fb923c' });
+    } else {
+      // Guide to locked auxiliary doors
+      for (const door of state.doors) {
+        if (!door.isOpen) {
+          targets.push({ x: door.x + door.w / 2, y: door.y - 34, color: '#38bdf8' });
+        }
+      }
+    }
+
+    const bob = Math.sin(state.elapsed * 5) * 4;
+    ctx.save();
+    for (const t of targets) {
+      ctx.fillStyle = t.color;
+      ctx.beginPath();
+      ctx.moveTo(t.x, t.y + 8 + bob);
+      ctx.lineTo(t.x - 7, t.y - 3 + bob);
+      ctx.lineTo(t.x + 7, t.y - 3 + bob);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawControlHints() {
+    const cx = GAME_WIDTH / 2;
+    const allDoorsOpen = state.doors.every((d) => d.isOpen);
+
+    let hint = 'Controls:  [WASD / ARROWS] Move toward the glowing vent';
+    if (state.level.completed) {
+      hint = 'Great job!  Press [R] to replay Level 1';
+    } else if (state.level.alignedOnce && state.embersHarvested < 2) {
+      hint = 'Tip: Harvest cooling embers before they fade  •  Aligned = 1.5× bonus';
+    } else if (state.level.alignedOnce && !allDoorsOpen) {
+      hint = 'New Control:  [SPACE / SHIFT] Speed Dash (uses Thermal Cell)';
+    }
+
+    ctx.save();
+    ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+    const textW = ctx.measureText(hint).width;
+    const pillW = Math.max(360, textW + 32);
+    const pillH = 28;
+    const x = cx - pillW / 2;
+    const y = GAME_HEIGHT - 38;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, pillW, pillH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(hint, cx, y + 18);
+    ctx.restore();
+  }
+
   function render() {
     drawSky();
     drawMountains();
@@ -1601,6 +1684,7 @@
     drawThermalVents();
     drawDoors();
     drawEmbers();
+    drawObjectiveIndicators();
     drawSnowyForeground();
     drawAlignmentVector();
     drawPlayer();
@@ -1609,6 +1693,7 @@
     drawHUD();
     drawBatteryHUD();
     drawLevelBanner();
+    drawControlHints();
   }
 
   function gameLoop(timestamp) {
