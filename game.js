@@ -31,53 +31,475 @@
     elapsed: 0,
     fps: 0,
     lastTime: 0,
+    snowflakes: Array.from({ length: 75 }, () => ({
+      x: Math.random() * GAME_WIDTH,
+      y: Math.random() * GAME_HEIGHT,
+      r: 1 + Math.random() * 2.2,
+      speedY: 18 + Math.random() * 34,
+      speedX: -12 + Math.random() * 24,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.35 + Math.random() * 0.55,
+    })),
+    iceFloes: [
+      { x: 340, y: 392, w: 92, h: 20, bobPhase: 0.4 },
+      { x: 530, y: 418, w: 118, h: 24, bobPhase: 2.1 },
+      { x: 430, y: 356, w: 68, h: 14, bobPhase: 4.0 },
+    ],
   };
 
   function update(dt) {
     state.elapsed += dt;
+
+    // Update gently drifting snowfall
+    for (const flake of state.snowflakes) {
+      flake.y += flake.speedY * dt;
+      flake.x += (flake.speedX + Math.sin(state.elapsed * 0.9 + flake.phase) * 14) * dt;
+
+      if (flake.y > GAME_HEIGHT + 6) {
+        flake.y = -6;
+        flake.x = Math.random() * GAME_WIDTH;
+      }
+      if (flake.x < -8) flake.x = GAME_WIDTH + 8;
+      if (flake.x > GAME_WIDTH + 8) flake.x = -8;
+    }
+  }
+
+  function drawSky() {
+    const sky = ctx.createLinearGradient(0, 0, 0, 315);
+    sky.addColorStop(0, '#0b1d33');
+    sky.addColorStop(0.42, '#163b5e');
+    sky.addColorStop(0.78, '#4e83a8');
+    sky.addColorStop(1, '#cfe8f4');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, GAME_WIDTH, 325);
+
+    // Subtle northern lights shimmer
+    ctx.save();
+    for (let i = 0; i < 2; i++) {
+      const yBase = 68 + i * 32;
+      const aurora = ctx.createLinearGradient(120, yBase - 35, 840, yBase + 45);
+      aurora.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      aurora.addColorStop(0.35, i === 0 ? 'rgba(52, 211, 153, 0.14)' : 'rgba(56, 189, 248, 0.11)');
+      aurora.addColorStop(0.65, i === 0 ? 'rgba(34, 211, 238, 0.16)' : 'rgba(129, 140, 248, 0.09)');
+      aurora.addColorStop(1, 'rgba(56, 189, 248, 0)');
+
+      ctx.fillStyle = aurora;
+      ctx.beginPath();
+      ctx.moveTo(80, yBase + 25);
+      for (let x = 80; x <= 880; x += 40) {
+        const wave = Math.sin(x * 0.008 + state.elapsed * (0.45 + i * 0.15) + i * 2) * 16;
+        ctx.lineTo(x, yBase + wave);
+      }
+      ctx.lineTo(880, yBase + 58);
+      ctx.lineTo(80, yBase + 58);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Soft distant stars in upper sky
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.55)';
+    const stars = [
+      [95, 36, 1.2], [210, 52, 1], [315, 24, 1.5], [468, 40, 1.1],
+      [602, 28, 1.3], [730, 48, 1], [852, 32, 1.4], [150, 88, 0.9],
+      [392, 74, 1], [664, 70, 0.9], [790, 92, 1.1],
+    ];
+    for (const [sx, sy, sr] of stars) {
+      const twinkle = 0.55 + Math.sin(state.elapsed * 2 + sx) * 0.35;
+      ctx.globalAlpha = twinkle;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Pale Arctic sun halo near horizon
+    const sunGrad = ctx.createRadialGradient(480, 250, 8, 480, 250, 175);
+    sunGrad.addColorStop(0, 'rgba(248, 252, 255, 0.82)');
+    sunGrad.addColorStop(0.28, 'rgba(204, 232, 247, 0.35)');
+    sunGrad.addColorStop(1, 'rgba(204, 232, 247, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(280, 75, 400, 250);
+  }
+
+  function drawMountains() {
+    // Far misty ridge in center fjord opening
+    ctx.fillStyle = '#7ca4c2';
+    ctx.beginPath();
+    ctx.moveTo(260, 290);
+    ctx.lineTo(355, 210);
+    ctx.lineTo(425, 235);
+    ctx.lineTo(495, 198);
+    ctx.lineTo(568, 228);
+    ctx.lineTo(645, 206);
+    ctx.lineTo(725, 290);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snow highlight on far ridge
+    ctx.fillStyle = '#d9ecf6';
+    ctx.beginPath();
+    ctx.moveTo(355, 210);
+    ctx.lineTo(382, 230);
+    ctx.lineTo(358, 236);
+    ctx.lineTo(340, 225);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(495, 198);
+    ctx.lineTo(525, 222);
+    ctx.lineTo(492, 229);
+    ctx.lineTo(476, 214);
+    ctx.closePath();
+    ctx.fill();
+
+    // Left towering fjord wall
+    const leftWall = ctx.createLinearGradient(0, 95, 360, 320);
+    leftWall.addColorStop(0, '#2a4a66');
+    leftWall.addColorStop(1, '#1e354d');
+    ctx.fillStyle = leftWall;
+    ctx.beginPath();
+    ctx.moveTo(0, 100);
+    ctx.lineTo(118, 128);
+    ctx.lineTo(222, 182);
+    ctx.lineTo(318, 238);
+    ctx.lineTo(395, 295);
+    ctx.lineTo(0, 325);
+    ctx.closePath();
+    ctx.fill();
+
+    // Left snow caps
+    ctx.fillStyle = '#eaf4fa';
+    ctx.beginPath();
+    ctx.moveTo(0, 100);
+    ctx.lineTo(118, 128);
+    ctx.lineTo(222, 182);
+    ctx.lineTo(192, 190);
+    ctx.lineTo(148, 162);
+    ctx.lineTo(106, 152);
+    ctx.lineTo(42, 132);
+    ctx.lineTo(0, 128);
+    ctx.closePath();
+    ctx.fill();
+
+    // Right towering fjord wall
+    const rightWall = ctx.createLinearGradient(960, 90, 580, 320);
+    rightWall.addColorStop(0, '#335978');
+    rightWall.addColorStop(1, '#1c334a');
+    ctx.fillStyle = rightWall;
+    ctx.beginPath();
+    ctx.moveTo(960, 92);
+    ctx.lineTo(835, 136);
+    ctx.lineTo(735, 174);
+    ctx.lineTo(632, 232);
+    ctx.lineTo(562, 295);
+    ctx.lineTo(960, 325);
+    ctx.closePath();
+    ctx.fill();
+
+    // Right snow caps
+    ctx.fillStyle = '#e5f2f9';
+    ctx.beginPath();
+    ctx.moveTo(960, 92);
+    ctx.lineTo(835, 136);
+    ctx.lineTo(735, 174);
+    ctx.lineTo(762, 184);
+    ctx.lineTo(806, 160);
+    ctx.lineTo(858, 152);
+    ctx.lineTo(960, 126);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawGlaciers() {
+    // Left glacier wall descending into the water
+    ctx.fillStyle = '#7dd3fc';
+    ctx.beginPath();
+    ctx.moveTo(0, 230);
+    ctx.lineTo(90, 224);
+    ctx.lineTo(165, 248);
+    ctx.lineTo(255, 266);
+    ctx.lineTo(298, 296);
+    ctx.lineTo(286, 322);
+    ctx.lineTo(0, 330);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glacier vertical ice facets (left)
+    const leftFacets = [
+      [[90, 224], [130, 240], [116, 324], [78, 324], '#bae6fd'],
+      [[165, 248], [210, 258], [202, 322], [156, 322], '#e0f2fe'],
+      [[235, 262], [255, 266], [286, 322], [228, 322], '#38bdf8'],
+      [[18, 228], [62, 226], [56, 326], [10, 326], '#0284c7'],
+    ];
+    for (const [p1, p2, p3, p4, color] of leftFacets) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.lineTo(p3[0], p3[1]);
+      ctx.lineTo(p4[0], p4[1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Right glacier wall
+    ctx.fillStyle = '#67c8f5';
+    ctx.beginPath();
+    ctx.moveTo(960, 222);
+    ctx.lineTo(862, 232);
+    ctx.lineTo(780, 252);
+    ctx.lineTo(698, 272);
+    ctx.lineTo(656, 298);
+    ctx.lineTo(668, 322);
+    ctx.lineTo(960, 330);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glacier vertical ice facets (right)
+    const rightFacets = [
+      [[862, 232], [818, 242], [826, 324], [872, 324], '#bae6fd'],
+      [[780, 252], [735, 262], [742, 322], [790, 322], '#e0f2fe'],
+      [[712, 268], [698, 272], [668, 322], [718, 322], '#38bdf8'],
+      [[904, 226], [948, 224], [954, 326], [898, 326], '#0284c7'],
+    ];
+    for (const [p1, p2, p3, p4, color] of rightFacets) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.lineTo(p3[0], p3[1]);
+      ctx.lineTo(p4[0], p4[1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Soft snow ledge on top of glaciers
+    ctx.fillStyle = '#f0f9ff';
+    ctx.beginPath();
+    ctx.moveTo(0, 224);
+    ctx.lineTo(90, 218);
+    ctx.lineTo(165, 242);
+    ctx.lineTo(255, 260);
+    ctx.lineTo(255, 269);
+    ctx.lineTo(162, 252);
+    ctx.lineTo(88, 229);
+    ctx.lineTo(0, 234);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(960, 216);
+    ctx.lineTo(862, 226);
+    ctx.lineTo(780, 246);
+    ctx.lineTo(698, 266);
+    ctx.lineTo(698, 275);
+    ctx.lineTo(782, 256);
+    ctx.lineTo(864, 236);
+    ctx.lineTo(960, 226);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawFrozenWater() {
+    // Deep glacial water base
+    const waterGrad = ctx.createLinearGradient(0, 290, 0, GAME_HEIGHT);
+    waterGrad.addColorStop(0, '#5a9bc4');
+    waterGrad.addColorStop(0.28, '#28648f');
+    waterGrad.addColorStop(0.68, '#174469');
+    waterGrad.addColorStop(1, '#0e2c47');
+    ctx.fillStyle = waterGrad;
+    ctx.fillRect(0, 290, GAME_WIDTH, GAME_HEIGHT - 290);
+
+    // Subtle sunlit shimmer path down the fjord center
+    const shimmerGrad = ctx.createLinearGradient(480, 290, 480, 495);
+    shimmerGrad.addColorStop(0, 'rgba(224, 242, 254, 0.36)');
+    shimmerGrad.addColorStop(0.5, 'rgba(186, 230, 253, 0.14)');
+    shimmerGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+    ctx.fillStyle = shimmerGrad;
+    ctx.beginPath();
+    ctx.moveTo(410, 290);
+    ctx.lineTo(550, 290);
+    ctx.lineTo(680, 500);
+    ctx.lineTo(280, 500);
+    ctx.closePath();
+    ctx.fill();
+
+    // Animated horizontal ice ripples
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.24)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 8; i++) {
+      const y = 308 + i * 26;
+      const offset = Math.sin(state.elapsed * 0.8 + i * 1.4) * 18;
+      const width = 54 + i * 18;
+      ctx.beginPath();
+      ctx.moveTo(480 - width / 2 + offset, y);
+      ctx.lineTo(480 + width / 2 + offset, y);
+      ctx.stroke();
+    }
+
+    // Frozen ice shelf edging along the left and right shorelines
+    ctx.fillStyle = 'rgba(207, 237, 252, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(0, 322);
+    ctx.lineTo(295, 322);
+    ctx.lineTo(318, 336);
+    ctx.lineTo(260, 354);
+    ctx.lineTo(222, 372);
+    ctx.lineTo(0, 384);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(960, 322);
+    ctx.lineTo(665, 322);
+    ctx.lineTo(642, 338);
+    ctx.lineTo(705, 356);
+    ctx.lineTo(745, 374);
+    ctx.lineTo(960, 386);
+    ctx.closePath();
+    ctx.fill();
+
+    // Thin surface cracks on the frozen edges
+    ctx.strokeStyle = 'rgba(12, 74, 110, 0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(148, 332);
+    ctx.lineTo(192, 344);
+    ctx.lineTo(234, 340);
+    ctx.moveTo(192, 344);
+    ctx.lineTo(212, 362);
+    ctx.moveTo(812, 334);
+    ctx.lineTo(768, 348);
+    ctx.lineTo(724, 344);
+    ctx.stroke();
+
+    // Drifting ice floes in the center basin
+    for (const floe of state.iceFloes) {
+      const bob = Math.sin(state.elapsed * 1.1 + floe.bobPhase) * 2.2;
+      const fx = floe.x;
+      const fy = floe.y + bob;
+
+      // Underwater ice edge
+      ctx.fillStyle = '#7dd3fc';
+      ctx.beginPath();
+      ctx.ellipse(fx, fy + 5, floe.w / 2, floe.h / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Snowy top surface
+      ctx.fillStyle = '#eef8fd';
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, floe.w / 2 - 2, floe.h / 2 - 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawPineTree(x, y, scale) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // Trunk
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-3, 0, 6, 12);
+
+    // Pine layers (dark evergreen)
+    const layers = [
+      { top: -54, base: -30, halfW: 16 },
+      { top: -38, base: -14, halfW: 21 },
+      { top: -22, base: 2, halfW: 26 },
+    ];
+    for (const layer of layers) {
+      ctx.fillStyle = '#1e3a4c';
+      ctx.beginPath();
+      ctx.moveTo(0, layer.top);
+      ctx.lineTo(layer.halfW, layer.base);
+      ctx.lineTo(-layer.halfW, layer.base);
+      ctx.closePath();
+      ctx.fill();
+
+      // Snow dusting on branches
+      ctx.fillStyle = '#e6f4fb';
+      ctx.beginPath();
+      ctx.moveTo(0, layer.top);
+      ctx.lineTo(layer.halfW * 0.68, layer.top + 13);
+      ctx.lineTo(0, layer.top + 9);
+      ctx.lineTo(-layer.halfW * 0.68, layer.top + 13);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawSnowyForeground() {
+    // Left snowy bank
+    const leftBank = ctx.createLinearGradient(0, 390, 0, GAME_HEIGHT);
+    leftBank.addColorStop(0, '#f4fbff');
+    leftBank.addColorStop(0.55, '#d8ebf5');
+    leftBank.addColorStop(1, '#b6d4e6');
+    ctx.fillStyle = leftBank;
+    ctx.beginPath();
+    ctx.moveTo(0, 376);
+    ctx.quadraticCurveTo(130, 378, 225, 422);
+    ctx.quadraticCurveTo(285, 452, 330, GAME_HEIGHT);
+    ctx.lineTo(0, GAME_HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+
+    // Right snowy bank
+    const rightBank = ctx.createLinearGradient(GAME_WIDTH, 390, GAME_WIDTH, GAME_HEIGHT);
+    rightBank.addColorStop(0, '#f4fbff');
+    rightBank.addColorStop(0.55, '#d8ebf5');
+    rightBank.addColorStop(1, '#b6d4e6');
+    ctx.fillStyle = rightBank;
+    ctx.beginPath();
+    ctx.moveTo(GAME_WIDTH, 372);
+    ctx.quadraticCurveTo(830, 378, 735, 424);
+    ctx.quadraticCurveTo(670, 456, 628, GAME_HEIGHT);
+    ctx.lineTo(GAME_WIDTH, GAME_HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bottom foreground snow ridge framing the single screen
+    ctx.fillStyle = '#e7f4fb';
+    ctx.beginPath();
+    ctx.moveTo(0, 502);
+    ctx.quadraticCurveTo(190, 476, 360, 520);
+    ctx.quadraticCurveTo(480, 540, 610, 518);
+    ctx.quadraticCurveTo(790, 476, GAME_WIDTH, 504);
+    ctx.lineTo(GAME_WIDTH, GAME_HEIGHT);
+    ctx.lineTo(0, GAME_HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snow-dusted pine trees framing both banks
+    drawPineTree(54, 412, 1.08);
+    drawPineTree(106, 426, 0.85);
+    drawPineTree(156, 446, 0.72);
+    drawPineTree(904, 410, 1.12);
+    drawPineTree(852, 428, 0.86);
+    drawPineTree(798, 448, 0.7);
+  }
+
+  function drawSnowfall() {
+    ctx.fillStyle = '#f8fafc';
+    for (const flake of state.snowflakes) {
+      ctx.globalAlpha = flake.alpha;
+      ctx.beginPath();
+      ctx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   function render() {
-    // Clear frame
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-
-    // Subtle background grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
-    ctx.lineWidth = 1;
-    const gridSize = 40;
-
-    ctx.beginPath();
-    for (let x = gridSize; x < GAME_WIDTH; x += gridSize) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, GAME_HEIGHT);
-    }
-    for (let y = gridSize; y < GAME_HEIGHT; y += gridSize) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(GAME_WIDTH, y);
-    }
-    ctx.stroke();
-
-    // Animated pulse indicator to verify the game loop is running
-    const pulse = 18 + Math.sin(state.elapsed * 3) * 4;
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 20, pulse, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Status text
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '600 24px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Game Loop Initialized', GAME_WIDTH / 2, GAME_HEIGHT / 2 + 32);
-
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '14px system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      `Resolution: ${GAME_WIDTH}×${GAME_HEIGHT}  |  FPS: ${state.fps}`,
-      GAME_WIDTH / 2,
-      GAME_HEIGHT / 2 + 58
-    );
+    drawSky();
+    drawMountains();
+    drawGlaciers();
+    drawFrozenWater();
+    drawSnowyForeground();
+    drawSnowfall();
   }
 
   function gameLoop(timestamp) {
