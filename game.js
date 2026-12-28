@@ -56,6 +56,14 @@
         keys.right = isDown;
         event.preventDefault();
         break;
+      case 'Space':
+      case 'ShiftLeft':
+      case 'ShiftRight':
+        if (isDown) {
+          tryDash();
+        }
+        event.preventDefault();
+        break;
       default:
         break;
     }
@@ -85,6 +93,17 @@
       friction: 10,
       facingX: 0,
       facingY: -1,
+      dash: {
+        activeTimer: 0,
+        cooldownTimer: 0,
+        duration: 0.18,
+        cooldown: 1.4,
+        speed: 620,
+        cost: 16,
+        dirX: 0,
+        dirY: -1,
+      },
+      trail: [],
     },
     snowflakes: Array.from({ length: 75 }, () => ({
       x: Math.random() * GAME_WIDTH,
@@ -149,37 +168,112 @@
     },
   };
 
-  function updatePlayer(dt) {
+  function tryDash() {
     const p = state.player;
+    const d = p.dash;
+    const thermal = state.batteries.thermal;
+
+    if (d.activeTimer > 0 || d.cooldownTimer > 0) {
+      return;
+    }
+
+    if (thermal.level < d.cost) {
+      state.floatingTexts.push({
+        x: p.x,
+        y: p.y - 24,
+        text: 'LOW POWER',
+        color: '#fb7185',
+        life: 0.65,
+        maxLife: 0.65,
+      });
+      return;
+    }
+
+    // Consume thermal battery energy
+    thermal.level = Math.max(0, thermal.level - d.cost);
+
+    // Dash along current input direction, or facing direction if idle
     let moveX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     let moveY = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
-
-    // Normalize diagonal input so movement speed is consistent
     if (moveX !== 0 || moveY !== 0) {
-      const length = Math.hypot(moveX, moveY);
-      moveX /= length;
-      moveY /= length;
-      p.vx += moveX * p.accel * dt;
-      p.vy += moveY * p.accel * dt;
-      p.facingX = moveX;
-      p.facingY = moveY;
+      const len = Math.hypot(moveX, moveY);
+      d.dirX = moveX / len;
+      d.dirY = moveY / len;
+      p.facingX = d.dirX;
+      p.facingY = d.dirY;
     } else {
-      // Smooth damping when no keys are pressed
-      const damp = Math.exp(-p.friction * dt);
-      p.vx *= damp;
-      p.vy *= damp;
-      if (Math.hypot(p.vx, p.vy) < 2) {
-        p.vx = 0;
-        p.vy = 0;
+      d.dirX = p.facingX;
+      d.dirY = p.facingY;
+    }
+
+    d.activeTimer = d.duration;
+    d.cooldownTimer = d.cooldown;
+
+    // Small dash burst ring feedback
+    state.particles.push({
+      x: p.x,
+      y: p.y,
+      ring: true,
+      r: 10,
+      maxR: 36,
+      life: 0.28,
+      maxLife: 0.28,
+      color: '#fef08a',
+    });
+  }
+
+  function updatePlayer(dt) {
+    const p = state.player;
+    const d = p.dash;
+
+    if (d.cooldownTimer > 0) {
+      d.cooldownTimer = Math.max(0, d.cooldownTimer - dt);
+    }
+
+    // Fade dash afterimage trail
+    for (let i = p.trail.length - 1; i >= 0; i--) {
+      p.trail[i].life -= dt;
+      if (p.trail[i].life <= 0) {
+        p.trail.splice(i, 1);
       }
     }
 
-    // Clamp to max speed
-    const speed = Math.hypot(p.vx, p.vy);
-    if (speed > p.maxSpeed) {
-      const scale = p.maxSpeed / speed;
-      p.vx *= scale;
-      p.vy *= scale;
+    if (d.activeTimer > 0) {
+      d.activeTimer = Math.max(0, d.activeTimer - dt);
+      p.vx = d.dirX * d.speed;
+      p.vy = d.dirY * d.speed;
+      p.trail.push({ x: p.x, y: p.y, life: 0.22, maxLife: 0.22 });
+    } else {
+      let moveX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      let moveY = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+
+      // Normalize diagonal input so movement speed is consistent
+      if (moveX !== 0 || moveY !== 0) {
+        const length = Math.hypot(moveX, moveY);
+        moveX /= length;
+        moveY /= length;
+        p.vx += moveX * p.accel * dt;
+        p.vy += moveY * p.accel * dt;
+        p.facingX = moveX;
+        p.facingY = moveY;
+      } else {
+        // Smooth damping when no keys are pressed
+        const damp = Math.exp(-p.friction * dt);
+        p.vx *= damp;
+        p.vy *= damp;
+        if (Math.hypot(p.vx, p.vy) < 2) {
+          p.vx = 0;
+          p.vy = 0;
+        }
+      }
+
+      // Clamp to max speed
+      const speed = Math.hypot(p.vx, p.vy);
+      if (speed > p.maxSpeed) {
+        const scale = p.maxSpeed / speed;
+        p.vx *= scale;
+        p.vy *= scale;
+      }
     }
 
     // Apply velocity and clamp within fjord play bounds
@@ -886,6 +980,16 @@
 
   function drawPlayer() {
     const p = state.player;
+
+    // Dash afterimage trail
+    for (const ghost of p.trail) {
+      const alpha = (ghost.life / ghost.maxLife) * 0.48;
+      ctx.fillStyle = `rgba(251, 146, 60, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(ghost.x, ghost.y, p.radius * (0.65 + (ghost.life / ghost.maxLife) * 0.3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     const pulse = 1 + Math.sin(state.elapsed * 5) * 0.08;
     const tilt = (p.vx / p.maxSpeed) * 0.22;
 
@@ -1245,7 +1349,7 @@
 
   function drawBatteryHUD() {
     const w = 228;
-    const h = 112;
+    const h = 136;
     const x = GAME_WIDTH - w - 16;
     const y = 16;
     const list = [state.batteries.thermal, state.batteries.aux];
@@ -1304,6 +1408,23 @@
       ctx.fillStyle = barColor;
       ctx.fillRect(barX + 1, barY + 1, fillW, barH - 2);
     });
+
+    // Dash cooldown indicator
+    const d = state.player.dash;
+    const readyRatio = d.cooldownTimer <= 0 ? 1 : 1 - d.cooldownTimer / d.cooldown;
+    const dashColor = d.cooldownTimer <= 0 ? '#34d399' : '#fbbf24';
+    ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = dashColor;
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      d.cooldownTimer <= 0 ? 'DASH [SPACE/SHIFT]: READY' : `DASH: ${d.cooldownTimer.toFixed(1)}s`,
+      x + 12,
+      y + 114
+    );
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
+    ctx.fillRect(x + 12, y + 120, w - 24, 6);
+    ctx.fillStyle = dashColor;
+    ctx.fillRect(x + 12, y + 120, (w - 24) * readyRatio, 6);
 
     ctx.restore();
   }
