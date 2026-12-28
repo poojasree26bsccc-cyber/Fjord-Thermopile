@@ -65,14 +65,32 @@
         event.preventDefault();
         break;
       case 'KeyR':
-        if (isDown && state.level.completed) {
+        if (isDown && (state.mode === 'won' || state.mode === 'lost')) {
           startLevel(state.level.number);
+          state.mode = 'playing';
         }
         break;
       case 'Enter':
-        if (isDown && state.level.completed && state.level.number === 1) {
-          startLevel(2);
+        if (isDown) {
+          if (state.mode === 'menu') {
+            startLevel(1);
+            state.mode = 'playing';
+          } else if (state.mode === 'won' && state.level.number === 1) {
+            startLevel(2);
+            state.mode = 'playing';
+          }
         }
+        break;
+      case 'KeyP':
+      case 'Escape':
+        if (isDown) {
+          if (state.mode === 'playing') {
+            state.mode = 'paused';
+          } else if (state.mode === 'paused') {
+            state.mode = 'playing';
+          }
+        }
+        event.preventDefault();
         break;
       default:
         break;
@@ -184,6 +202,7 @@
     },
     icebergs: [],
     hitCooldown: 0,
+    mode: 'menu',
   };
 
   function tryDash() {
@@ -704,7 +723,13 @@
     const allDoorsOpen = state.doors.every((d) => d.isOpen);
     if (!state.level.completed && state.level.alignedOnce && state.embersHarvested >= 2 && allDoorsOpen) {
       state.level.completed = true;
+      state.mode = 'won';
       emitHeatBurst(state.player.x, state.player.y, state.heatCollected, true);
+    }
+
+    // Lose condition: thermal battery completely depleted in the freezing fjord
+    if (state.mode === 'playing' && state.batteries.thermal.level <= 0) {
+      state.mode = 'lost';
     }
   }
 
@@ -768,14 +793,18 @@
 
   function update(dt) {
     state.elapsed += dt;
-    updatePlayer(dt);
-    updateIcebergs(dt);
-    updateThermopile();
-    updateEmbers(dt);
-    updateDoors(dt);
-    updateBatteries(dt);
-    updateLevel();
-    updateFeedback(dt);
+
+    // Only simulate gameplay while actively playing
+    if (state.mode === 'playing') {
+      updatePlayer(dt);
+      updateIcebergs(dt);
+      updateThermopile();
+      updateEmbers(dt);
+      updateDoors(dt);
+      updateBatteries(dt);
+      updateLevel();
+      updateFeedback(dt);
+    }
 
     // Update gently drifting snowfall
     for (const flake of state.snowflakes) {
@@ -1907,6 +1936,96 @@
     }
   }
 
+  function drawStateOverlay() {
+    if (state.mode === 'playing' || state.mode === 'won') return;
+
+    const cx = GAME_WIDTH / 2;
+    const cy = GAME_HEIGHT / 2;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
+    ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    if (state.mode === 'menu') {
+      const w = 420;
+      const h = 210;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = '800 28px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText('FJORD THERMOPHILE', cx, cy - 42);
+
+      ctx.font = '500 13px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('Align  •  Harvest Heat  •  Power Auxiliary Doors', cx, cy - 12);
+
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.roundRect(cx - 110, cy + 16, 220, 38, 8);
+      ctx.fill();
+      ctx.font = '700 14px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('Press ENTER to Play', cx, cy + 40);
+
+      ctx.font = '500 11px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#64748b';
+      ctx.fillText('WASD / Arrows Move  •  Space / Shift Dash  •  P Pause', cx, cy + 82);
+    } else if (state.mode === 'paused') {
+      const w = 300;
+      const h = 136;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = '800 24px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillText('PAUSED', cx, cy - 12);
+      ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText('Press P or ESC to Resume', cx, cy + 26);
+    } else if (state.mode === 'lost') {
+      const w = 340;
+      const h = 168;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = '800 24px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#fb7185';
+      ctx.fillText('THERMAL DEPLETED', cx, cy - 34);
+      ctx.font = '500 13px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(`Heat Collected: ${state.heatCollected}  •  Embers: ${state.embersHarvested}`, cx, cy);
+
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.roundRect(cx - 100, cy + 22, 200, 34, 8);
+      ctx.fill();
+      ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('Press R to Retry', cx, cy + 44);
+    }
+
+    ctx.restore();
+  }
+
   function render() {
     drawSky();
     drawMountains();
@@ -1916,17 +2035,22 @@
     drawDoors();
     drawIcebergs();
     drawEmbers();
-    drawObjectiveIndicators();
+    if (state.mode === 'playing') {
+      drawObjectiveIndicators();
+    }
     drawSnowyForeground();
     drawAlignmentVector();
     drawPlayer();
     drawFeedback();
     drawSnowfall();
-    drawHUD();
-    drawBatteryHUD();
-    drawLevelBanner();
-    drawControlHints();
+    if (state.mode !== 'menu') {
+      drawHUD();
+      drawBatteryHUD();
+      drawLevelBanner();
+      drawControlHints();
+    }
     drawVictoryScreen();
+    drawStateOverlay();
   }
 
   function gameLoop(timestamp) {
