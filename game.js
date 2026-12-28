@@ -26,11 +26,66 @@
     canvas.style.height = `${Math.floor(GAME_HEIGHT * scale)}px`;
   }
 
+  // Keyboard input state
+  const keys = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+  };
+
+  function handleKeyChange(event, isDown) {
+    switch (event.code) {
+      case 'KeyW':
+      case 'ArrowUp':
+        keys.up = isDown;
+        event.preventDefault();
+        break;
+      case 'KeyS':
+      case 'ArrowDown':
+        keys.down = isDown;
+        event.preventDefault();
+        break;
+      case 'KeyA':
+      case 'ArrowLeft':
+        keys.left = isDown;
+        event.preventDefault();
+        break;
+      case 'KeyD':
+      case 'ArrowRight':
+        keys.right = isDown;
+        event.preventDefault();
+        break;
+      default:
+        break;
+    }
+  }
+
+  // Playable fjord bounds for the player
+  const PLAY_BOUNDS = {
+    minX: 28,
+    maxX: GAME_WIDTH - 28,
+    minY: 298,
+    maxY: GAME_HEIGHT - 32,
+  };
+
   // Game state
   const state = {
     elapsed: 0,
     fps: 0,
     lastTime: 0,
+    player: {
+      x: GAME_WIDTH / 2,
+      y: 430,
+      vx: 0,
+      vy: 0,
+      radius: 18,
+      maxSpeed: 240,
+      accel: 1450,
+      friction: 10,
+      facingX: 0,
+      facingY: -1,
+    },
     snowflakes: Array.from({ length: 75 }, () => ({
       x: Math.random() * GAME_WIDTH,
       y: Math.random() * GAME_HEIGHT,
@@ -47,8 +102,47 @@
     ],
   };
 
+  function updatePlayer(dt) {
+    const p = state.player;
+    let moveX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    let moveY = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+
+    // Normalize diagonal input so movement speed is consistent
+    if (moveX !== 0 || moveY !== 0) {
+      const length = Math.hypot(moveX, moveY);
+      moveX /= length;
+      moveY /= length;
+      p.vx += moveX * p.accel * dt;
+      p.vy += moveY * p.accel * dt;
+      p.facingX = moveX;
+      p.facingY = moveY;
+    } else {
+      // Smooth damping when no keys are pressed
+      const damp = Math.exp(-p.friction * dt);
+      p.vx *= damp;
+      p.vy *= damp;
+      if (Math.hypot(p.vx, p.vy) < 2) {
+        p.vx = 0;
+        p.vy = 0;
+      }
+    }
+
+    // Clamp to max speed
+    const speed = Math.hypot(p.vx, p.vy);
+    if (speed > p.maxSpeed) {
+      const scale = p.maxSpeed / speed;
+      p.vx *= scale;
+      p.vy *= scale;
+    }
+
+    // Apply velocity and clamp within fjord play bounds
+    p.x = Math.max(PLAY_BOUNDS.minX, Math.min(PLAY_BOUNDS.maxX, p.x + p.vx * dt));
+    p.y = Math.max(PLAY_BOUNDS.minY, Math.min(PLAY_BOUNDS.maxY, p.y + p.vy * dt));
+  }
+
   function update(dt) {
     state.elapsed += dt;
+    updatePlayer(dt);
 
     // Update gently drifting snowfall
     for (const flake of state.snowflakes) {
@@ -493,12 +587,75 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawPlayer() {
+    const p = state.player;
+    const pulse = 1 + Math.sin(state.elapsed * 5) * 0.08;
+    const tilt = (p.vx / p.maxSpeed) * 0.22;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Soft warm thermal aura
+    const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 44 * pulse);
+    aura.addColorStop(0, 'rgba(251, 146, 60, 0.52)');
+    aura.addColorStop(0.45, 'rgba(245, 158, 11, 0.2)');
+    aura.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle shadow on the frozen water
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(0, p.radius + 3, p.radius * 0.9, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(tilt);
+
+    // Outer insulated shell / chassis
+    ctx.fillStyle = '#7c2d12';
+    ctx.strokeStyle = '#fdba74';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Copper thermopile coil rings
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius - 5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glowing thermal core
+    const coreGrad = ctx.createRadialGradient(-2, -2, 2, 0, 0, 10 * pulse);
+    coreGrad.addColorStop(0, '#fef9c3');
+    coreGrad.addColorStop(0.55, '#fb923c');
+    coreGrad.addColorStop(1, '#ea580c');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9.5 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Directional heat sensor pip
+    const pipDist = p.radius - 1;
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(p.facingX * pipDist, p.facingY * pipDist, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function render() {
     drawSky();
     drawMountains();
     drawGlaciers();
     drawFrozenWater();
     drawSnowyForeground();
+    drawPlayer();
     drawSnowfall();
   }
 
@@ -525,6 +682,8 @@
       configureCanvas();
       resizeDisplay();
     });
+    window.addEventListener('keydown', (event) => handleKeyChange(event, true));
+    window.addEventListener('keyup', (event) => handleKeyChange(event, false));
     window.requestAnimationFrame(gameLoop);
   }
 
