@@ -903,6 +903,7 @@
     if (state.mode === 'playing') {
       updatePlayer(dt);
       updateIcebergs(dt);
+      resolveCollisions();
       updateThermopile();
       updateEmbers(dt);
       updateDoors(dt);
@@ -2208,6 +2209,12 @@
     });
     window.addEventListener('keydown', (event) => handleKeyChange(event, true));
     window.addEventListener('keyup', (event) => handleKeyChange(event, false));
+    window.addEventListener('blur', () => {
+      keys.up = false;
+      keys.down = false;
+      keys.left = false;
+      keys.right = false;
+    });
     window.requestAnimationFrame(gameLoop);
   }
 
