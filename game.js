@@ -64,6 +64,11 @@
         }
         event.preventDefault();
         break;
+      case 'KeyR':
+        if (isDown && state.level.completed) {
+          resetLevel();
+        }
+        break;
       default:
         break;
     }
@@ -165,6 +170,12 @@
     batteries: {
       thermal: { label: 'THERMAL CELL', level: 82, max: 100, color: '#fb923c' },
       aux: { label: 'AUX CELL', level: 55, max: 100, color: '#38bdf8' },
+    },
+    level: {
+      number: 1,
+      name: 'LEVEL 1: FIRST THAW',
+      alignedOnce: false,
+      completed: false,
     },
   };
 
@@ -594,6 +605,47 @@
     );
   }
 
+  function resetLevel() {
+    state.player.x = GAME_WIDTH / 2;
+    state.player.y = 430;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.facingX = 0;
+    state.player.facingY = -1;
+    state.player.dash.activeTimer = 0;
+    state.player.dash.cooldownTimer = 0;
+    state.player.trail = [];
+
+    state.embers = [];
+    state.emberSpawnTimer = 0.2;
+    state.heatCollected = 0;
+    state.embersHarvested = 0;
+    state.particles = [];
+    state.floatingTexts = [];
+
+    for (const door of state.doors) {
+      door.isOpen = false;
+      door.openProgress = 0;
+    }
+
+    state.batteries.thermal.level = 82;
+    state.batteries.aux.level = 55;
+    state.level.alignedOnce = false;
+    state.level.completed = false;
+  }
+
+  function updateLevel() {
+    if (state.thermopile.status === 'ALIGNED') {
+      state.level.alignedOnce = true;
+    }
+
+    const allDoorsOpen = state.doors.every((d) => d.isOpen);
+    if (!state.level.completed && state.level.alignedOnce && state.embersHarvested >= 2 && allDoorsOpen) {
+      state.level.completed = true;
+      emitHeatBurst(state.player.x, state.player.y, state.heatCollected, true);
+    }
+  }
+
   function update(dt) {
     state.elapsed += dt;
     updatePlayer(dt);
@@ -601,6 +653,7 @@
     updateEmbers(dt);
     updateDoors(dt);
     updateBatteries(dt);
+    updateLevel();
     updateFeedback(dt);
 
     // Update gently drifting snowfall
@@ -1497,6 +1550,49 @@
     ctx.restore();
   }
 
+  function drawLevelBanner() {
+    const cx = GAME_WIDTH / 2;
+    const allDoorsOpen = state.doors.every((d) => d.isOpen);
+
+    let objective = '1. Align thermopile with a warm vent (WASD / Arrows)';
+    let accent = '#fbbf24';
+
+    if (state.level.completed) {
+      objective = 'TUTORIAL COMPLETE — Press R to Replay';
+      accent = '#34d399';
+    } else if (state.level.alignedOnce && state.embersHarvested < 2) {
+      objective = `2. Harvest cooling embers (${state.embersHarvested}/2)`;
+      accent = '#fb923c';
+    } else if (state.level.alignedOnce && !allDoorsOpen) {
+      objective = '3. Collect heat to open both Auxiliary Doors';
+      accent = '#38bdf8';
+    }
+
+    ctx.save();
+    const w = 420;
+    const h = 50;
+    const x = cx - w / 2;
+    const y = 16;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(`${state.level.name}  •  NO ICEBERG HAZARDS`, cx, y + 19);
+
+    ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = accent;
+    ctx.fillText(objective, cx, y + 38);
+    ctx.restore();
+  }
+
   function render() {
     drawSky();
     drawMountains();
@@ -1512,6 +1608,7 @@
     drawSnowfall();
     drawHUD();
     drawBatteryHUD();
+    drawLevelBanner();
   }
 
   function gameLoop(timestamp) {
