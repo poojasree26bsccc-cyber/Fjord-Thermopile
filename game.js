@@ -112,6 +112,13 @@
       alignment: 0,
       status: 'MISALIGNED',
     },
+    embers: [],
+    emberSpawnTimer: 0.4,
+    heatCollected: 0,
+    embersHarvested: 0,
+    particles: [],
+    floatingTexts: [],
+    collectFlash: 0,
   };
 
   function updatePlayer(dt) {
@@ -199,10 +206,155 @@
     }
   }
 
+  function spawnEmber() {
+    const vent =
+      state.thermalVents[Math.floor(Math.random() * state.thermalVents.length)];
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 16 + Math.random() * 58;
+    const x = Math.max(
+      PLAY_BOUNDS.minX + 16,
+      Math.min(PLAY_BOUNDS.maxX - 16, vent.x + Math.cos(angle) * dist)
+    );
+    const y = Math.max(
+      PLAY_BOUNDS.minY + 14,
+      Math.min(PLAY_BOUNDS.maxY - 14, vent.y + Math.sin(angle) * dist * 0.72)
+    );
+
+    state.embers.push({
+      x,
+      y,
+      vx: (-12 + Math.random() * 24),
+      vy: (-8 + Math.random() * 16),
+      radius: 10,
+      maxLife: 9 + Math.random() * 5,
+      life: 1,
+      baseHeat: 25,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function emitHeatBurst(x, y, amount, alignedBonus) {
+    // Spark particles
+    for (let i = 0; i < 14; i++) {
+      const angle = (Math.PI * 2 * i) / 14 + Math.random() * 0.3;
+      const speed = 55 + Math.random() * 95;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: 2 + Math.random() * 2.5,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        color: alignedBonus ? '#34d399' : '#fef08a',
+      });
+    }
+
+    // Expanding collection ring
+    state.particles.push({
+      x,
+      y,
+      ring: true,
+      r: 8,
+      maxR: 42,
+      life: 0.4,
+      maxLife: 0.4,
+      color: alignedBonus ? '#34d399' : '#fb923c',
+    });
+
+    // Floating heat gain label
+    state.floatingTexts.push({
+      x,
+      y: y - 10,
+      text: alignedBonus ? `+${amount} HEAT ★` : `+${amount} HEAT`,
+      color: alignedBonus ? '#6ee7b7' : '#fef08a',
+      life: 0.95,
+      maxLife: 0.95,
+    });
+
+    state.collectFlash = 0.28;
+  }
+
+  function updateEmbers(dt) {
+    // Periodically spawn cooling embers up to cap
+    state.emberSpawnTimer -= dt;
+    if (state.emberSpawnTimer <= 0 && state.embers.length < 6) {
+      spawnEmber();
+      state.emberSpawnTimer = 1.6 + Math.random() * 1.4;
+    }
+
+    const p = state.player;
+    for (let i = state.embers.length - 1; i >= 0; i--) {
+      const ember = state.embers[i];
+      ember.life -= dt / ember.maxLife;
+      ember.x += (ember.vx + Math.sin(state.elapsed * 1.8 + ember.phase) * 8) * dt;
+      ember.y += (ember.vy + Math.cos(state.elapsed * 1.4 + ember.phase) * 5) * dt;
+
+      // Keep embers within the playable fjord basin
+      ember.x = Math.max(PLAY_BOUNDS.minX + 12, Math.min(PLAY_BOUNDS.maxX - 12, ember.x));
+      ember.y = Math.max(PLAY_BOUNDS.minY + 12, Math.min(PLAY_BOUNDS.maxY - 12, ember.y));
+
+      // Remove if completely cooled out
+      if (ember.life <= 0) {
+        state.embers.splice(i, 1);
+        continue;
+      }
+
+      // Check heat harvesting collision with player
+      const dist = Math.hypot(p.x - ember.x, p.y - ember.y);
+      const collectRadius = p.radius + ember.radius * (0.65 + ember.life * 0.35) + 4;
+      if (dist <= collectRadius) {
+        const alignedBonus = state.thermopile.status === 'ALIGNED';
+        const rawHeat = Math.max(5, Math.round(ember.baseHeat * (0.35 + ember.life * 0.65)));
+        const gained = alignedBonus ? Math.round(rawHeat * 1.5) : rawHeat;
+
+        state.heatCollected += gained;
+        state.embersHarvested += 1;
+        emitHeatBurst(ember.x, ember.y, gained, alignedBonus);
+        state.embers.splice(i, 1);
+      }
+    }
+  }
+
+  function updateFeedback(dt) {
+    if (state.collectFlash > 0) {
+      state.collectFlash = Math.max(0, state.collectFlash - dt);
+    }
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      if (pt.ring) {
+        const progress = 1 - pt.life / pt.maxLife;
+        pt.r = 8 + (pt.maxR - 8) * progress;
+      } else {
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= 0.94;
+        pt.vy *= 0.94;
+      }
+    }
+
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = state.floatingTexts[i];
+      ft.life -= dt;
+      ft.y -= 34 * dt;
+      if (ft.life <= 0) {
+        state.floatingTexts.splice(i, 1);
+      }
+    }
+  }
+
   function update(dt) {
     state.elapsed += dt;
     updatePlayer(dt);
     updateThermopile();
+    updateEmbers(dt);
+    updateFeedback(dt);
 
     // Update gently drifting snowfall
     for (const flake of state.snowflakes) {
@@ -785,6 +937,73 @@
     ctx.restore();
   }
 
+  function drawEmbers() {
+    for (const ember of state.embers) {
+      const heat = ember.life;
+      const pulse = 1 + Math.sin(state.elapsed * 5 + ember.phase) * 0.1;
+      const r = ember.radius * (0.62 + heat * 0.38) * pulse;
+
+      // Color shifts from hot gold-orange to cooling dark red
+      const glowColor =
+        heat > 0.55
+          ? `rgba(251, 146, 60, ${0.42 * heat + 0.12})`
+          : `rgba(225, 29, 72, ${0.32 * heat + 0.1})`;
+      const coreColor =
+        heat > 0.65 ? '#fef08a' : heat > 0.35 ? '#fb923c' : '#be123c';
+
+      // Soft radial glow
+      const glow = ctx.createRadialGradient(ember.x, ember.y, 1, ember.x, ember.y, r * 2.4);
+      glow.addColorStop(0, glowColor);
+      glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(ember.x, ember.y, r * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cooling progress ring around ember
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(ember.x, ember.y, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * heat);
+      ctx.stroke();
+
+      // Ember body
+      ctx.fillStyle = coreColor;
+      ctx.beginPath();
+      ctx.arc(ember.x, ember.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawFeedback() {
+    for (const pt of state.particles) {
+      const alpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.globalAlpha = alpha;
+      if (pt.ring) {
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = 2.5 * alpha;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    for (const ft of state.floatingTexts) {
+      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawHUD() {
     const tp = state.thermopile;
     const statusColor =
@@ -797,7 +1016,7 @@
     const x = 16;
     const y = 16;
     const w = 228;
-    const h = 88;
+    const h = 112;
 
     ctx.save();
     // Translucent dark-slate HUD panel
@@ -841,6 +1060,15 @@
     ctx.fillStyle = '#fb923c';
     ctx.fillRect(x + 12, y + 76, (w - 24) * tp.heatLevel, 6);
 
+    // Harvested heat total
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#fef08a';
+    ctx.textAlign = 'left';
+    ctx.fillText(`Heat Collected: ${state.heatCollected}`, x + 12, y + 98);
+    ctx.fillStyle = '#94a3b8';
+    ctx.textAlign = 'right';
+    ctx.fillText(`Embers: ${state.embersHarvested}`, x + w - 12, y + 98);
+
     ctx.restore();
   }
 
@@ -850,9 +1078,11 @@
     drawGlaciers();
     drawFrozenWater();
     drawThermalVents();
+    drawEmbers();
     drawSnowyForeground();
     drawAlignmentVector();
     drawPlayer();
+    drawFeedback();
     drawSnowfall();
     drawHUD();
   }
