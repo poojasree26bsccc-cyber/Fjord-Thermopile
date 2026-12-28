@@ -182,6 +182,8 @@
       alignedOnce: false,
       completed: false,
     },
+    icebergs: [],
+    hitCooldown: 0,
   };
 
   function tryDash() {
@@ -642,6 +644,48 @@
     state.level.name = isLevel2 ? 'LEVEL 2: GLACIAL DRIFT' : 'LEVEL 1: FIRST THAW';
     state.level.alignedOnce = false;
     state.level.completed = false;
+    state.hitCooldown = 0;
+
+    // Level 2 introduces moving calving iceberg hazards
+    if (isLevel2) {
+      state.icebergs = [
+        {
+          x: 480,
+          y: 388,
+          baseX: 480,
+          baseY: 388,
+          radius: 26,
+          axis: 'x',
+          range: 190,
+          speed: 1.05,
+          phase: 0,
+        },
+        {
+          x: 360,
+          y: 410,
+          baseX: 360,
+          baseY: 410,
+          radius: 22,
+          axis: 'y',
+          range: 56,
+          speed: 1.35,
+          phase: 1.6,
+        },
+        {
+          x: 600,
+          y: 410,
+          baseX: 600,
+          baseY: 410,
+          radius: 22,
+          axis: 'y',
+          range: 56,
+          speed: 1.25,
+          phase: 4.2,
+        },
+      ];
+    } else {
+      state.icebergs = [];
+    }
   }
 
   function resetLevel() {
@@ -660,9 +704,68 @@
     }
   }
 
+  function updateIcebergs(dt) {
+    if (state.hitCooldown > 0) {
+      state.hitCooldown = Math.max(0, state.hitCooldown - dt);
+    }
+
+    const p = state.player;
+    for (const berg of state.icebergs) {
+      const wave = Math.sin(state.elapsed * berg.speed + berg.phase);
+      if (berg.axis === 'x') {
+        berg.x = berg.baseX + wave * berg.range;
+        berg.y = berg.baseY + Math.sin(state.elapsed * 2.2 + berg.phase) * 2.5;
+      } else {
+        berg.y = berg.baseY + wave * berg.range;
+        berg.x = berg.baseX + Math.sin(state.elapsed * 1.8 + berg.phase) * 2.5;
+      }
+
+      // Circle-vs-circle collision detection with player
+      const dx = p.x - berg.x;
+      const dy = p.y - berg.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = p.radius + berg.radius;
+      if (dist < minDist) {
+        const nx = dist > 0.001 ? dx / dist : 0;
+        const ny = dist > 0.001 ? dy / dist : -1;
+        const overlap = minDist - dist;
+        p.x += nx * overlap;
+        p.y += ny * overlap;
+
+        // Soft knockback impulse
+        p.vx = nx * 180;
+        p.vy = ny * 180;
+
+        if (state.hitCooldown <= 0) {
+          state.hitCooldown = 0.65;
+          state.batteries.thermal.level = Math.max(0, state.batteries.thermal.level - 10);
+          state.floatingTexts.push({
+            x: p.x,
+            y: p.y - 22,
+            text: '-10 CHILL',
+            color: '#7dd3fc',
+            life: 0.75,
+            maxLife: 0.75,
+          });
+          state.particles.push({
+            x: berg.x + nx * berg.radius,
+            y: berg.y + ny * berg.radius,
+            ring: true,
+            r: 6,
+            maxR: 30,
+            life: 0.3,
+            maxLife: 0.3,
+            color: '#7dd3fc',
+          });
+        }
+      }
+    }
+  }
+
   function update(dt) {
     state.elapsed += dt;
     updatePlayer(dt);
+    updateIcebergs(dt);
     updateThermopile();
     updateEmbers(dt);
     updateDoors(dt);
@@ -1748,6 +1851,56 @@
     ctx.restore();
   }
 
+  function drawIcebergs() {
+    for (const berg of state.icebergs) {
+      const r = berg.radius;
+      const bob = Math.sin(state.elapsed * 2.5 + berg.phase) * 2;
+
+      ctx.save();
+      ctx.translate(berg.x, berg.y + bob);
+
+      // Animated waterline ripple ring
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.48, r * 1.12, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Deep submerged ice base
+      ctx.fillStyle = '#0369a1';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.95, r * 0.35);
+      ctx.lineTo(-r * 0.55, -r * 0.75);
+      ctx.lineTo(r * 0.12, -r * 0.98);
+      ctx.lineTo(r * 0.72, -r * 0.58);
+      ctx.lineTo(r * 0.95, r * 0.35);
+      ctx.closePath();
+      ctx.fill();
+
+      // Mid-tone crystalline ice facet
+      ctx.fillStyle = '#7dd3fc';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, -r * 0.75);
+      ctx.lineTo(r * 0.12, -r * 0.98);
+      ctx.lineTo(r * 0.35, r * 0.25);
+      ctx.lineTo(-r * 0.45, r * 0.3);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bright sunlit snow ridge
+      ctx.fillStyle = '#f0f9ff';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.22, -r * 0.62);
+      ctx.lineTo(r * 0.12, -r * 0.98);
+      ctx.lineTo(r * 0.6, -r * 0.45);
+      ctx.lineTo(r * 0.25, -r * 0.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
   function render() {
     drawSky();
     drawMountains();
@@ -1755,6 +1908,7 @@
     drawFrozenWater();
     drawThermalVents();
     drawDoors();
+    drawIcebergs();
     drawEmbers();
     drawObjectiveIndicators();
     drawSnowyForeground();
