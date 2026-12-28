@@ -34,7 +34,101 @@
     right: false,
   };
 
+  // Lightweight Web Audio API synthesizer (no external assets needed)
+  const audio = {
+    ctx: null,
+    muted: false,
+    bgGain: null,
+    started: false,
+    ensure() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        return;
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.startAmbient();
+    },
+    startAmbient() {
+      if (!this.ctx || this.started) return;
+      this.started = true;
+      const master = this.ctx.createGain();
+      master.gain.value = this.muted ? 0 : 0.045;
+      master.connect(this.ctx.destination);
+      this.bgGain = master;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 380;
+      filter.connect(master);
+
+      // Gentle Arctic ambient chord (C3, G3, D4)
+      for (const freq of [130.81, 196.0, 293.66]) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        osc.connect(filter);
+        osc.start();
+      }
+    },
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this.bgGain) {
+        this.bgGain.gain.value = this.muted ? 0 : 0.045;
+      }
+    },
+    tone(freq, duration, type = 'sine', volume = 0.08, slideTo = null) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    },
+    dash() {
+      this.ensure();
+      this.tone(240, 0.16, 'triangle', 0.09, 520);
+    },
+    collect(aligned) {
+      this.ensure();
+      this.tone(aligned ? 660 : 520, 0.14, 'sine', 0.08, aligned ? 990 : 720);
+      if (aligned) {
+        setTimeout(() => this.tone(880, 0.16, 'sine', 0.06, 1180), 55);
+      }
+    },
+    doorOpen() {
+      this.ensure();
+      this.tone(330, 0.18, 'triangle', 0.09, 440);
+      setTimeout(() => this.tone(554, 0.28, 'sine', 0.08, 660), 110);
+    },
+    hit() {
+      this.ensure();
+      this.tone(150, 0.22, 'sawtooth', 0.07, 65);
+    },
+    win() {
+      this.ensure();
+      this.tone(523.25, 0.16, 'sine', 0.08);
+      setTimeout(() => this.tone(659.25, 0.16, 'sine', 0.08), 110);
+      setTimeout(() => this.tone(783.99, 0.3, 'sine', 0.09), 220);
+    },
+    lose() {
+      this.ensure();
+      this.tone(280, 0.25, 'triangle', 0.08, 120);
+    },
+  };
+
   function handleKeyChange(event, isDown) {
+    if (isDown) {
+      audio.ensure();
+    }
     switch (event.code) {
       case 'KeyW':
       case 'ArrowUp':
@@ -91,6 +185,11 @@
           }
         }
         event.preventDefault();
+        break;
+      case 'KeyM':
+        if (isDown) {
+          audio.toggleMute();
+        }
         break;
       default:
         break;
@@ -245,6 +344,7 @@
 
     d.activeTimer = d.duration;
     d.cooldownTimer = d.cooldown;
+    audio.dash();
 
     // Small dash burst ring feedback
     state.particles.push({
@@ -550,6 +650,7 @@
         );
 
         emitHeatBurst(ember.x, ember.y, gained, alignedBonus);
+        audio.collect(alignedBonus);
         state.embers.splice(i, 1);
       }
     }
@@ -592,6 +693,7 @@
     for (const door of state.doors) {
       if (!door.isOpen && state.heatCollected >= door.requiredEnergy) {
         door.isOpen = true;
+        audio.doorOpen();
         emitHeatBurst(door.x + door.w / 2, door.y + door.h / 2, door.requiredEnergy, true);
         state.floatingTexts.push({
           x: door.x + door.w / 2,
@@ -724,12 +826,14 @@
     if (!state.level.completed && state.level.alignedOnce && state.embersHarvested >= 2 && allDoorsOpen) {
       state.level.completed = true;
       state.mode = 'won';
+      audio.win();
       emitHeatBurst(state.player.x, state.player.y, state.heatCollected, true);
     }
 
     // Lose condition: thermal battery completely depleted in the freezing fjord
     if (state.mode === 'playing' && state.batteries.thermal.level <= 0) {
       state.mode = 'lost';
+      audio.lose();
     }
   }
 
@@ -767,6 +871,7 @@
 
         if (state.hitCooldown <= 0) {
           state.hitCooldown = 0.65;
+          audio.hit();
           state.batteries.thermal.level = Math.max(0, state.batteries.thermal.level - 10);
           state.floatingTexts.push({
             x: p.x,
